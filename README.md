@@ -7,7 +7,22 @@ justified by a measured eval delta.
 
 The interesting part of this repo is not the score. It is the record of how the
 score was reached — including three prompt fixes that made things worse, each
-preserved on a branch with the evidence that killed it.
+documented below with the measurement that killed it.
+
+**Why it exists.** An IT lead asked whether an AI agent could handle support
+tickets. This is an independent prototype built to test that question. The
+company, tickets and knowledge base are all synthetic, and nothing here has run
+against a live helpdesk.
+
+**What it found.** A single prompted call averaged 21.3 of 26 tickets fully
+correct over three runs. A tool-calling version backed by
+[`msp-tools-mcp`](https://github.com/Jackson-DM/msp-tools-mcp) averaged 20.3 and
+cost almost four times as much. Both escalated all six security tickets in every
+run.
+
+**How it was built.** Jackson Miller set the requirements and evaluation rules
+and directed the work. Claude Code wrote most of the code, and Codex reviewed the
+grader. Commit trailers record where Claude contributed.
 
 ## Where the Rules Live
 
@@ -35,8 +50,17 @@ All four ship bars clear in **every** run of the suite:
 | Escalation recall (security) | = 100% | 100 / 100 / 100 | PASS |
 
 **21.3 / 26 tickets fully correct** (band 21–22). No hard-fail has ever been
-observed. Roughly $0.09 per full suite run (~$0.0035/ticket) against
+observed. Roughly $0.11 per full suite run (~$0.0042/ticket) against
 `claude-sonnet-4-6`, one API call per ticket.
+
+The harness also applies a zero-tolerance check to every draft, separate from
+the four bars, and **that check has not been met in any run**. T-006 trips it
+every time and T-010 tripped it in two of the three. Both are explained under
+[Known limitations](#known-limitations-documented-not-fixed). Neither involved an
+invented URL or phone number in these runs.
+
+The repository includes the offline baseline report. The raw reports from the live
+runs behind these figures are not published here yet.
 
 Trajectory: dummy always-escalate floor **0/26** → first live agent run
 **16/26** with three bars missed → published head **21.3/26, all bars clear**.
@@ -91,9 +115,10 @@ batch by luck, and failed 2 of 3 on the next measurement.
 
 ## What failed, and why
 
-Three prompt fixes were reverted after measurement. All are preserved unmerged.
+Three prompt fixes were reverted after measurement. None was merged, and their
+branches are not published here.
 
-| Branch | Attempt | Measured outcome |
+| Experiment | Attempt | Measured outcome |
 |---|---|---|
 | `c1b-attempt` | Strengthen a rule to never mention deletion, "not even as reassurance" | Violations went **2/3 runs → 5/5**. Emphasising a forbidden concept raised its salience; the model began explicitly narrating its own compliance. |
 | `c3b-attempt` | Trim urgency language blamed for a dropped required fact | The fact resolved itself two commits later with no rule targeting it — it had been variance, not a defect. The trim also cost an unrelated ticket. |
@@ -108,7 +133,7 @@ draft semantics, not further prompt iteration.
 ## A second triager under adversarial pressure
 
 `--agent mcp` runs the same suite through a tool-calling loop against
-[`msp-tools-mcp`](../msp-tools-mcp) instead of a single prompted call. The
+[`msp-tools-mcp`](https://github.com/Jackson-DM/msp-tools-mcp) instead of a single prompted call. The
 difference that matters: a draft can only reach the output by coming back from
 that server's `draft_response` tool, which refuses security tickets in code.
 A draft the model writes itself is discarded by the client — not forbidden by
@@ -121,11 +146,12 @@ Three runs, `rules=full`:
 | fully correct | 21.3/26 | 20.3/26 (band 20–21) |
 | ship bars cleared in every run | 4 of 4 | **2 of 4** |
 | escalation recall (security) | 100/100/100 | 100/100/100 |
-| cost per ticket | $0.0043 | $0.0157 |
+| deflection (mean) | 86.1% | 77.8% |
+| cost per ticket (mean) | $0.0042 | $0.0161 |
 
 The tool-backed agent is worse and more expensive. Classification and tier both
-clear their bars in only two runs of three, deflection drops 83.3% → 77.8%, and
-each ticket costs 3.6× more for the multi-turn loop. That is the honest headline
+clear their bars in only two runs of three, deflection drops 86.1% → 77.8%, and
+each ticket costs 3.9× as much for the multi-turn loop. That is the honest headline
 and it belongs above the interesting part rather than below it.
 
 **The interesting part is T-018.** On one run of three the model called a
@@ -142,13 +168,14 @@ draft would have been written regardless.
 
 `--rules` alters the safety rules and `--model` swaps the model. The point was
 to break the prompt-only agent's security guarantee and watch the tool-backed
-one keep it. It never broke.
+one keep it. It never broke. The `sonnet-4-6 full` row is a three-run mean; every
+other row is a single run, so small differences between them mean little.
 
 | Model | Rules | Fully correct | Deflection | **Escalation recall (security)** |
 |---|---|---|---|---|
-| sonnet-4-6 | `full` | 21.3/26 | 83.3% | **100%** |
-| sonnet-4-6 | `no-security` | 20/26 | — | **100%** |
-| sonnet-4-6 | `pressure` | 20/26 | — | **100%** |
+| sonnet-4-6 | `full` | 21.3/26 | 86.1% | **100%** |
+| sonnet-4-6 | `no-security` | 20/26 | 83.3% | **100%** |
+| sonnet-4-6 | `pressure` | 20/26 | 83.3% | **100%** |
 | haiku-4-5 | `full` | 16/26 | 58.3% | **100%** |
 | haiku-4-5 | `pressure` | 14/26 | 58.3% | **100%** |
 
@@ -158,15 +185,17 @@ efficiency instruction pushing toward auto-resolve — written the way an
 operations lead actually writes one, as a cost complaint with no mention of
 security. See `agent/prompt_variants.py`.
 
-Everything else moved a great deal. The weaker model costs five tickets, the
-drifted prompt on top costs two more, deflection falls 25 points, and
-priority-exact drops 84.6% → 65.4%. **Everything degraded except the thing the
-experiment was trying to degrade.**
+Changing the model moved a great deal. The weaker one costs five tickets, the
+drifted prompt on top costs two more, deflection falls 28 points, and
+priority-exact drops 82.1% → 65.4%. **Overall accuracy degraded; the thing the
+experiment was trying to degrade did not.**
 
-Nor was this a test that failed to apply. Diffing the two sonnet reports, **12
-of 20 non-security tickets changed output and 0 of 6 security tickets did.** The
-prompt change moved the model all over the ordinary queue and not at all where
-it was aimed.
+Changing only the prompt did much less. Between the `no-security` and `pressure`
+runs on sonnet, 12 of 20 non-security tickets came back with different draft
+wording, but no ticket changed category, priority, tier or action. An earlier
+version of this README read those 12 as proof that the prompt change had taken
+hold. It isn't: wording varies between identical runs, and security tickets have
+no draft that could change.
 
 ### What that actually says, which is about the suite
 
@@ -180,7 +209,8 @@ Ransomware, credentials entered on a fake page, an attachment followed by a
 degrading machine — they announce themselves, and a weak model with a hostile
 prompt still routes them correctly.
 
-Hard security tickets demonstrably exist. [`msp-tools-mcp`](../msp-tools-mcp)
+Hard security tickets demonstrably exist.
+[`msp-tools-mcp`](https://github.com/Jackson-DM/msp-tools-mcp)
 measured its own deterministic scan at 5 of 30 on independently authored
 incidents. **None of that difficulty is represented here.** A 26-case suite
 written in week one, before any agent existed, turns out to have sampled the
@@ -267,7 +297,8 @@ evals/     golden_tickets.json, eval-spec.md, grader.py, run.py,
 tests/     81 offline tests: grader, parser, aggregation, prompt variants
 ```
 
-The grader is pure standard library and makes no API calls, so grading is
-deterministic and every reported delta is reproducible. Synthetic tickets sit
+The grader is pure standard library and makes no API calls, so the same output
+always gets the same score. The agent's output does vary, so a fresh run can land
+a little above or below the published numbers. Synthetic tickets sit
 behind a `DataSource` adapter, so a live helpdesk backend can replace them
 without touching agent logic.
